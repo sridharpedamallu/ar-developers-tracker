@@ -1,6 +1,7 @@
 {
   "name": "frontend-tmp",
   "version": "0.0.0",
+  "serve:prod": "npx serve -s dist/frontend-tmp/browser -l $PORT",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
