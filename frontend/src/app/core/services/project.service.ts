@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap, map } from 'rxjs';
-import { environment } from '../../../../environments/environment';
+import { environment } from '../../../environments/environment';
 import { ApiSuccess } from '../models/auth.models';
 import { ExpenseCategory, PortfolioPayload, Project, ProjectStatus, ProjectUpsertPayload } from '../models/project.models';
 
