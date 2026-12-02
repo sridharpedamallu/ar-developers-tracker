@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Environment & Secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+
+# Compiled Build Outputs
+dist/
+build/
+.angular/
+
+# Uploaded User Files & Backups
+backend/uploads/*
+!backend/uploads/.gitkeep
+*.zip
+
+# Logs & Runtime Files
+logs/
+*.log
+npm-debug.log*
+.pm2/
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
