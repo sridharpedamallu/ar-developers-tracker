@@ -7,6 +7,8 @@ import { AuthService } from './auth.service';
 
 const router = Router();
 
+const isProd = process.env.NODE_ENV === 'production';
+
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 15,
@@ -27,7 +29,7 @@ function setRefreshCookie(res: Parameters<Router['post']>[1] extends (req: infer
   res.cookie('ar_refresh_token', token, {
     httpOnly: true,
     secure: env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    sameSite: isProd ? 'none' : 'lax',
     expires,
     path: '/api/v1/auth'
   });

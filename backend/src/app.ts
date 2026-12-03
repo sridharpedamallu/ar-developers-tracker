@@ -19,6 +19,7 @@ import { globalAnalyticsRouter, projectAnalyticsRouter } from './modules/analyti
 import systemRoutes from './modules/system/system.routes';
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Trust first reverse proxy (Nginx / Cloudflare / ALB) for accurate IP rate limiting & audit logs
 app.set('trust proxy', 1);
