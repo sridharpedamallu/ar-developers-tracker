@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { CookieOptions, Response, Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { env } from '../../config/env';
@@ -7,7 +7,14 @@ import { AuthService } from './auth.service';
 
 const router = Router();
 
-const isProd = process.env.NODE_ENV === 'production';
+const isProd = env.NODE_ENV === 'production';
+
+const baseCookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: isProd,
+  sameSite: isProd ? 'none' : 'lax',
+  path: '/api/v1/auth',
+};
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -25,13 +32,10 @@ const loginSchema = z.object({
   password: z.string().min(1)
 });
 
-function setRefreshCookie(res: Parameters<Router['post']>[1] extends (req: infer _Req, res: infer Res, ...args: never[]) => unknown ? Res : never, token: string, expires: Date) {
+function setRefreshCookie(res: Response, token: string, expires: Date) {
   res.cookie('ar_refresh_token', token, {
-    httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: isProd ? 'none' : 'lax',
+    ...baseCookieOptions,
     expires,
-    path: '/api/v1/auth'
   });
 }
 
@@ -79,7 +83,7 @@ router.post('/logout', async (req, res, next) => {
   try {
     const rawRefresh = req.cookies?.ar_refresh_token as string | undefined;
     await AuthService.logout(rawRefresh);
-    res.clearCookie('ar_refresh_token', { path: '/api/v1/auth' });
+    res.clearCookie('ar_refresh_token', baseCookieOptions);
     res.json({ success: true, data: { loggedOut: true } });
   } catch (err) {
     next(err);
