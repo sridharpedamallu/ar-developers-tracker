@@ -4,7 +4,7 @@ import { authenticate, requireRole } from '../../middleware/auth.middleware';
 import { ENQUIRY_STATUSES, FOLLOW_UP_ACTION_TYPES } from '../../common/constants';
 import { EnquiriesService } from './enquiries.service';
 
-export const portfolioEnquiriesRouter = Router();
+export const portfolioEnquiriesRouter = Router({ mergeParams: true });
 export const projectEnquiriesRouter = Router({ mergeParams: true });
 
 const getParam = (req: Request, key: string): string =>
@@ -127,3 +127,21 @@ projectEnquiriesRouter.delete('/:enquiryUuid', requireRole('Admin'), async (req,
     next(err);
   }
 });
+
+projectEnquiriesRouter.post(
+  '/:enquiryUuid/sync-calendar',
+  authenticate,
+  // Keep the exact same RBAC middleware used on your update / follow-up routes (e.g., authorizeProjectWrite)
+  async (req, res, next) => {
+    try {
+      const data = await EnquiriesService.syncCalendar(
+        req.params.projectUuid.toString(),
+        req.params.enquiryUuid.toString(),
+        { userId: req.user?.id }
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);

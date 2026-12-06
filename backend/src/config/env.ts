@@ -20,7 +20,10 @@ const envSchema = z.object({
   MAX_FILE_SIZE_MB: z.coerce.number().positive().default(25),
   SEED_ADMIN_NAME: z.string().default('AR Administrator'),
   SEED_ADMIN_EMAIL: z.string().email().default('admin@ardevelopers.local'),
-  SEED_ADMIN_PASSWORD: z.string().min(8).default('ChangeMe@12345')
+  SEED_ADMIN_PASSWORD: z.string().min(8).default('ChangeMe@12345'),
+  GOOGLE_CALENDAR_ID: z.string().optional(),
+  GOOGLE_SERVICE_ACCOUNT_EMAIL: z.string().optional(),
+  GOOGLE_PRIVATE_KEY: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

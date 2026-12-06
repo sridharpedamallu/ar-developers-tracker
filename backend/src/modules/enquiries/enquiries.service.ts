@@ -1,4 +1,3 @@
-import { Op } from 'sequelize';
 import { v4 as uuidv4 } from 'uuid';
 import { sequelize } from '../../database/connection';
 import { Project } from '../../database/models/project.model';
@@ -7,6 +6,7 @@ import { User } from '../../database/models';
 import { AppError } from '../../common/app-error';
 import { recordAudit } from '../../common/audit.service';
 import { EnquiryStatus, FollowUpActionType } from '../../common/constants';
+import { GoogleCalendarService } from './google-calendar.service';
 
 export interface EnquiryCreateInput {
   customerName: string;
@@ -64,6 +64,8 @@ function serializeEnquiry(e: Enquiry, includeHistory = false) {
     nextFollowUpAt: e.nextFollowUpAt ? new Date(e.nextFollowUpAt).toISOString() : null,
     lastContactedAt: e.lastContactedAt ? new Date(e.lastContactedAt).toISOString() : null,
     notes: e.notes,
+    googleCalendarEventId: e.googleCalendarEventId ?? null,
+    googleCalendarEventLink: e.googleCalendarEventLink ?? null,
     reminderKind,
     isDue,
     ...(includeHistory
@@ -87,6 +89,53 @@ export class EnquiriesService {
     const project = await Project.findOne({ where: { uuid: projectUuid } });
     if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
     return project;
+  }
+
+  private static async syncCalendarForEnquiry(
+    enquiry: Enquiry,
+    opts?: { latestActionType?: string | null; followUpNotes?: string | null; actorUserId?: number }
+  ): Promise<Enquiry> {
+    if (!GoogleCalendarService.isConfigured()) {
+      return enquiry;
+    }
+
+    let assignedToName: string | null = null;
+    if (opts?.actorUserId) {
+      const actorUser = await User.findByPk(opts.actorUserId, { attributes: ['name'] });
+      assignedToName = actorUser?.name ?? null;
+    }
+
+    const unitWithProject = [enquiry.interestedUnit, enquiry.project?.name]
+      .filter(Boolean)
+      .join(' · ');
+
+    const result = await GoogleCalendarService.syncEnquiryEvent({
+      uuid: enquiry.uuid,
+      customerName: enquiry.customerName,
+      phone: enquiry.phone,
+      email: enquiry.email,
+      interestedUnit: unitWithProject || null,
+      status: enquiry.status,
+      nextFollowUpAt: enquiry.nextFollowUpAt,
+      notes: opts?.followUpNotes ?? enquiry.notes,
+      latestActionType: opts?.latestActionType ?? null,
+      assignedToName,
+      googleCalendarEventId: enquiry.googleCalendarEventId
+    });
+
+    if (result) {
+      await enquiry.update({
+        googleCalendarEventId: result.eventId,
+        googleCalendarEventLink: result.eventLink
+      });
+    } else if (enquiry.googleCalendarEventId) {
+      await enquiry.update({
+        googleCalendarEventId: null,
+        googleCalendarEventLink: null
+      });
+    }
+
+    return enquiry;
   }
 
   static async portfolioSummary() {
@@ -180,7 +229,7 @@ export class EnquiriesService {
   static async create(projectUuid: string, input: EnquiryCreateInput, actor: { userId?: number; ip?: string }) {
     const project = await this.findProjectOrThrow(projectUuid);
 
-    return sequelize.transaction(async (t) => {
+    const createdEnquiry = await sequelize.transaction(async (t) => {
       const nextFollowUp = input.nextFollowUpAt ? new Date(input.nextFollowUpAt) : null;
       const enquiry = await Enquiry.create(
         {
@@ -225,8 +274,15 @@ export class EnquiriesService {
         include: [{ model: Project, as: 'project' }],
         transaction: t
       });
-      return serializeEnquiry(reloaded!, false);
+      return reloaded!;
     });
+
+    await this.syncCalendarForEnquiry(createdEnquiry, {
+      latestActionType: 'Created',
+      actorUserId: actor.userId
+    });
+
+    return serializeEnquiry(createdEnquiry, false);
   }
 
   static async update(
@@ -237,7 +293,7 @@ export class EnquiriesService {
   ) {
     const project = await this.findProjectOrThrow(projectUuid);
 
-    return sequelize.transaction(async (t) => {
+    const updatedEnquiry = await sequelize.transaction(async (t) => {
       const enquiry = await Enquiry.findOne({
         where: { uuid: enquiryUuid, projectId: project.id },
         include: [{ model: Project, as: 'project' }],
@@ -286,8 +342,14 @@ export class EnquiriesService {
         ipAddress: actor.ip
       });
 
-      return serializeEnquiry(enquiry, false);
+      return enquiry;
     });
+
+    await this.syncCalendarForEnquiry(updatedEnquiry, {
+      actorUserId: actor.userId
+    });
+
+    return serializeEnquiry(updatedEnquiry, false);
   }
 
   static async logFollowUp(
@@ -298,7 +360,7 @@ export class EnquiriesService {
   ) {
     const project = await this.findProjectOrThrow(projectUuid);
 
-    return sequelize.transaction(async (t) => {
+    const updatedEnquiry = await sequelize.transaction(async (t) => {
       const enquiry = await Enquiry.findOne({
         where: { uuid: enquiryUuid, projectId: project.id },
         include: [{ model: Project, as: 'project' }],
@@ -360,8 +422,32 @@ export class EnquiriesService {
         ipAddress: actor.ip
       });
 
-      return serializeEnquiry(enquiry, false);
+      return enquiry;
     });
+
+    await this.syncCalendarForEnquiry(updatedEnquiry, {
+      latestActionType: input.actionType,
+      followUpNotes: input.notes?.trim() || updatedEnquiry.notes,
+      actorUserId: actor.userId
+    });
+
+    return serializeEnquiry(updatedEnquiry, false);
+  }
+
+  static async syncCalendar(projectUuid: string, enquiryUuid: string, actor: { userId?: number }) {
+    if (!GoogleCalendarService.isConfigured()) {
+      throw new AppError(400, 'GOOGLE_CALENDAR_NOT_CONFIGURED', 'Google Calendar credentials are not configured on the server.');
+    }
+
+    const project = await this.findProjectOrThrow(projectUuid);
+    const enquiry = await Enquiry.findOne({
+      where: { uuid: enquiryUuid, projectId: project.id },
+      include: [{ model: Project, as: 'project' }]
+    });
+    if (!enquiry) throw new AppError(404, 'ENQUIRY_NOT_FOUND', 'Enquiry not found');
+
+    await this.syncCalendarForEnquiry(enquiry, { actorUserId: actor.userId });
+    return serializeEnquiry(enquiry, false);
   }
 
   static async softDelete(projectUuid: string, enquiryUuid: string, actor: { userId?: number; ip?: string }) {
@@ -369,7 +455,14 @@ export class EnquiriesService {
     const enquiry = await Enquiry.findOne({ where: { uuid: enquiryUuid, projectId: project.id } });
     if (!enquiry) throw new AppError(404, 'ENQUIRY_NOT_FOUND', 'Enquiry not found');
 
+    const existingEventId = enquiry.googleCalendarEventId;
+    if (existingEventId) {
+      await enquiry.update({ googleCalendarEventId: null, googleCalendarEventLink: null });
+    }
+
     await enquiry.destroy();
+    await GoogleCalendarService.deleteEnquiryEvent(existingEventId);
+
     await recordAudit({
       userId: actor.userId,
       projectId: project.id,
