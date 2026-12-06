@@ -33,7 +33,9 @@ export interface Enquiry {
   nextFollowUpAt: string | null;
   lastContactedAt: string | null;
   notes: string | null;
-  reminderKind: ReminderKind;
+  googleCalendarEventId?: string | null;
+  googleCalendarEventLink?: string | null;
+  reminderKind: 'overdue' | 'due-today' | 'upcoming' | 'none';
   isDue: boolean;
   followUps?: FollowUpEntry[];
 }

@@ -111,4 +111,13 @@ export class EnquiryService {
       .delete<ApiSuccess<{ deleted: boolean }>>(`${this.apiBase}/projects/${projectUuid}/enquiries/${enquiryUuid}`)
       .pipe(map(() => void 0));
   }
+
+  syncCalendar(projectUuid: string, enquiryUuid: string): Observable<Enquiry> {
+  return this.http
+    .post<{ success: boolean; data: Enquiry }>(
+      `${environment.apiBaseUrl}/projects/${projectUuid}/enquiries/${enquiryUuid}/sync-calendar`,
+      {}
+    )
+    .pipe(map((res) => res.data));
+}
 }
