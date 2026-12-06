@@ -10,10 +10,10 @@ import { ENQUIRY_STATUSES, Enquiry, EnquiryStatus } from '../../core/models/enqu
   imports: [CommonModule, ReactiveFormsModule, LucideX],
   template: `
     @if (open) {
-      <div class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-md"
+      <div class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 sm:p-6 bg-slate-900/35 backdrop-blur-md"
            (click)="onBackdrop($event)">
-        <div class="w-full max-w-[580px] max-h-[92vh] overflow-auto rounded-glass-lg p-7"
-             style="background: rgba(255,255,255,.92); box-shadow: 0 30px 72px rgba(15,23,42,.14), inset 0 1px 0 #fff, inset 0 0 0 1px rgba(255,255,255,.78)">
+        <div class="relative my-auto w-full max-w-[580px] max-h-[90vh] overflow-y-auto rounded-glass-lg p-7"
+             style="background: rgba(255,255,255,.94); box-shadow: 0 30px 72px rgba(15,23,42,.16), inset 0 1px 0 #fff, inset 0 0 0 1px rgba(255,255,255,.78)">
           <div class="flex items-center justify-between mb-5">
             <h2 class="text-[19px] font-semibold tracking-tight text-ink">
               {{ enquiry ? 'Edit enquiry & follow-up reminder' : 'New enquiry · ' + projectName }}
@@ -87,8 +87,16 @@ import { ENQUIRY_STATUSES, Enquiry, EnquiryStatus } from '../../core/models/enqu
                 </button>
               </div>
               <p class="text-[11.5px] text-ink-muted mt-1">
-                Reminders appear in the portfolio alert banner and workspace Enquiries badge.
+                Reminders appear in the portfolio alert banner, workspace Enquiries badge, and Google Calendar.
               </p>
+              @if (enquiry?.googleCalendarEventLink) {
+                <a [href]="enquiry!.googleCalendarEventLink"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   class="inline-flex items-center gap-1 mt-1.5 text-[11.5px] font-semibold text-apple-blue hover:underline">
+                  View scheduled event in Google Calendar ↗
+                </a>
+              }
             </div>
 
             <div class="sm:col-span-2">
