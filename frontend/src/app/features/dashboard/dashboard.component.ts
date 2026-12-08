@@ -2,11 +2,14 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { finalize } from 'rxjs';
+import { AuthService } from '../../core/auth/auth.service';
 import { ProjectService } from '../../core/services/project.service';
 import { ExpenseService } from '../../core/services/expense.service';
 import { AnalyticsService, DashboardPayload } from '../../core/services/analytics.service';
+import { EnquiryService } from '../../core/services/enquiry.service';
 import { InrPipe } from '../../shared/pipes/inr.pipe';
-import { Enquiry } from '../../core/models/enquiry.models';
+import { Enquiry, EnquiryStatus } from '../../core/models/enquiry.models';
 
 @Component({
   selector: 'app-dashboard',
@@ -239,6 +242,117 @@ import { Enquiry } from '../../core/models/enquiry.models';
           }
         </div>
 
+        <!-- Project Enquiries & Follow-ups (Grouped Compact List) -->
+        <div class="glass-surface rounded-glass p-6 mb-4">
+          <div class="flex items-center justify-between gap-3 flex-wrap mb-3.5">
+            <div>
+              <h3 class="text-base font-semibold tracking-tight text-ink flex items-center gap-2">
+                <span>Enquiries & follow-up schedule</span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-black/5 text-ink-soft num">
+                  {{ scheduledEnquiriesCount() }}
+                </span>
+              </h3>
+              <p class="text-xs text-ink-muted mt-0.5">
+                Grouped by overdue, today's reminders, and upcoming callbacks for {{ projectService.activeProject()?.name || 'this project' }}
+              </p>
+            </div>
+            <a [routerLink]="['/projects', projectUuid, 'enquiries']" class="pill-btn !py-1.5 !px-3 !text-xs">
+              Manage enquiries →
+            </a>
+          </div>
+
+          @if (enquiriesLoading()) {
+            <div class="py-6 text-center text-xs text-ink-muted">Loading project enquiries…</div>
+          } @else if (groupedEnquiries().length === 0) {
+            <div class="py-6 text-center text-[13px] text-ink-muted">
+              No overdue, today, or upcoming follow-up reminders scheduled for this project.
+            </div>
+          } @else {
+            <div class="space-y-4">
+              @for (group of groupedEnquiries(); track group.key) {
+                <div>
+                  <!-- Group Header -->
+                  <div class="flex items-center gap-2 mb-2 px-1">
+                    <span class="w-2 h-2 rounded-full" [ngClass]="group.dotClass"></span>
+                    <span class="text-xs font-semibold text-ink-soft">{{ group.title }}</span>
+                    <span [ngClass]="group.badgeClass"
+                          class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold num">
+                      {{ group.items.length }}
+                    </span>
+                  </div>
+
+                  <!-- Grouped List Rows -->
+                  <div class="rounded-[18px] bg-white/70 border border-black/5 divide-y divide-black/5 overflow-hidden">
+                    @for (item of group.items; track item.uuid) {
+                      <div class="px-4 py-3 flex items-center justify-between gap-3 flex-wrap hover:bg-white/95 transition">
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-2 flex-wrap">
+                            <span class="text-[14px] font-semibold text-ink">{{ item.customerName }}</span>
+                            @if (item.interestedUnit) {
+                              <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-black/5 text-ink-soft">
+                                {{ item.interestedUnit }}
+                              </span>
+                            }
+                            <span [ngClass]="enquiryStatusClass(item.status)"
+                                  class="text-[11px] font-medium px-2 py-0.5 rounded-full">
+                              {{ item.status }}
+                            </span>
+                          </div>
+
+                          <div class="flex items-center gap-3 flex-wrap mt-1 text-xs text-ink-muted">
+                            <a [href]="'tel:' + item.phone" class="text-apple-blue font-medium hover:underline num">
+                              ☎ {{ item.phone }}
+                            </a>
+                            @if (item.nextFollowUpAt) {
+                              <span class="num" [ngClass]="group.timeClass">
+                                ⏰ {{ item.nextFollowUpAt | date:'d MMM y, h:mm a' }}
+                              </span>
+                            }
+                            @if (item.notes) {
+                              <span class="truncate max-w-[300px] text-ink-muted">· {{ item.notes }}</span>
+                            }
+                          </div>
+                        </div>
+
+                        <!-- Quick Row Actions -->
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          @if (item.phone) {
+                            <a [href]="buildWhatsAppUrl(item)"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               title="Message customer on WhatsApp"
+                               class="rounded-full px-2.5 py-1 text-[11px] font-semibold bg-apple-green/15 text-apple-greenInk hover:bg-apple-green hover:text-white transition">
+                              WhatsApp ↗
+                            </a>
+                          }
+
+                          @if (item.googleCalendarEventLink) {
+                            <a [href]="item.googleCalendarEventLink"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               title="Open scheduled event in Google Calendar"
+                               class="rounded-full px-2.5 py-1 text-[11px] font-semibold bg-apple-blue/10 text-apple-blue hover:bg-apple-blue hover:text-white transition">
+                              Calendar ↗
+                            </a>
+                          } @else if (auth.isAdmin() && item.nextFollowUpAt) {
+                            <button type="button"
+                                    (click)="onSyncCalendar(item)"
+                                    [disabled]="syncingCalendarUuid() === item.uuid"
+                                    title="Sync follow-up date to Google Calendar"
+                                    class="rounded-full px-2.5 py-1 text-[11px] font-medium bg-apple-blue/10 text-apple-blue hover:bg-apple-blue hover:text-white disabled:opacity-50 transition">
+                              {{ syncingCalendarUuid() === item.uuid ? 'Syncing…' : 'Sync Cal' }}
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+
         <!-- Recent Expenses Table -->
         <div class="glass-surface rounded-glass p-6">
           <div class="flex items-center justify-between gap-3 mb-3.5">
@@ -309,20 +423,70 @@ import { Enquiry } from '../../core/models/enquiry.models';
           </div>
         </div>
       </div>
+
+      @if (toastMessage()) {
+        <div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full px-4 py-2 text-xs font-medium text-white shadow-glass-lg"
+             style="background: rgba(29,29,31,.88)">
+          {{ toastMessage() }}
+        </div>
+      }
     }
   `
 })
 export class DashboardComponent implements OnInit {
+  readonly auth = inject(AuthService);
   readonly projectService = inject(ProjectService);
   private readonly analyticsService = inject(AnalyticsService);
   private readonly expenseService = inject(ExpenseService);
+  private readonly enquiryService = inject(EnquiryService);
   private readonly route = inject(ActivatedRoute);
 
   readonly data = signal<DashboardPayload | null>(null);
   readonly loading = signal(false);
 
+  readonly projectEnquiries = signal<Enquiry[]>([]);
+  readonly enquiriesLoading = signal(false);
+  readonly syncingCalendarUuid = signal<string | null>(null);
+  readonly toastMessage = signal<string | null>(null);
+
   projectUuid = '';
   chartMonths: 6 | 12 = 6;
+
+  readonly groupedEnquiries = computed(() => {
+    const active = this.projectEnquiries().filter(
+      (e) => e.status !== 'Converted' && e.status !== 'Closed'
+    );
+    return [
+      {
+        key: 'overdue',
+        title: 'Overdue follow-ups',
+        badgeClass: 'bg-apple-red/12 text-apple-red',
+        dotClass: 'bg-apple-red',
+        timeClass: 'text-apple-red font-semibold',
+        items: active.filter((e) => e.reminderKind === 'overdue')
+      },
+      {
+        key: 'due-today',
+        title: "Today's reminders",
+        badgeClass: 'bg-apple-orange/15 text-apple-orangeInk',
+        dotClass: 'bg-apple-orange',
+        timeClass: 'text-apple-orangeInk font-semibold',
+        items: active.filter((e) => e.reminderKind === 'due-today')
+      },
+      {
+        key: 'upcoming',
+        title: 'Upcoming',
+        badgeClass: 'bg-apple-blue/10 text-apple-blue',
+        dotClass: 'bg-apple-blue',
+        timeClass: 'text-apple-blue font-medium',
+        items: active.filter((e) => e.reminderKind === 'upcoming')
+      }
+    ].filter((group) => group.items.length > 0);
+  });
+
+  readonly scheduledEnquiriesCount = computed(() =>
+    this.groupedEnquiries().reduce((sum, group) => sum + group.items.length, 0)
+  );
 
   readonly maxMonthlyValue = computed(() => {
     const vals = this.data()?.monthlyTrend.map((m) => m.total) ?? [];
@@ -397,6 +561,7 @@ export class DashboardComponent implements OnInit {
       if (this.projectUuid) {
         this.projectService.setActiveProjectUuid(this.projectUuid);
         this.reload();
+        this.loadProjectEnquiries();
       }
     });
   }
@@ -411,6 +576,25 @@ export class DashboardComponent implements OnInit {
       },
       error: () => this.loading.set(false)
     });
+  }
+
+  private loadProjectEnquiries(): void {
+    if (!this.projectUuid) return;
+    this.enquiriesLoading.set(true);
+    this.enquiryService.listByProject(this.projectUuid, { sort: 'reminder' }).subscribe({
+      next: (res) => {
+        this.projectEnquiries.set(res.enquiries);
+        this.enquiriesLoading.set(false);
+      },
+      error: () => this.enquiriesLoading.set(false)
+    });
+  }
+
+  enquiryStatusClass(status: EnquiryStatus): string {
+    if (status === 'Converted' || status === 'Site Visited') return 'bg-apple-green/15 text-apple-greenInk';
+    if (status === 'Closed') return 'bg-apple-red/10 text-apple-red';
+    if (status === 'New') return 'bg-apple-blue/10 text-apple-blue';
+    return 'bg-apple-orange/15 text-apple-orangeInk';
   }
 
   formatMonthLabel(ym: string): string {
@@ -443,9 +627,44 @@ export class DashboardComponent implements OnInit {
   buildWhatsAppUrl(item: Enquiry): string {
     const digits = (item.phone || '').replace(/\D/g, '');
     const normalizedPhone = digits.length === 10 ? `91${digits}` : digits;
-    const projectLabel = item.projectName ? ` regarding ${item.projectName}` : '';
+    const projectName = item.projectName || this.projectService.activeProject()?.name;
+    const projectLabel = projectName ? ` regarding ${projectName}` : '';
     const unitLabel = item.interestedUnit ? ` (${item.interestedUnit})` : '';
     const message = `Hello ${item.customerName}, thank you for contacting AR Developers${projectLabel}${unitLabel}.`;
     return `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`;
+  }
+
+  onSyncCalendar(item: Enquiry): void {
+    if (!this.projectUuid || this.syncingCalendarUuid() === item.uuid) return;
+
+    this.syncingCalendarUuid.set(item.uuid);
+    this.enquiryService
+      .syncCalendar(this.projectUuid, item.uuid)
+      .pipe(finalize(() => this.syncingCalendarUuid.set(null)))
+      .subscribe({
+        next: (updated) => {
+          if (!updated?.uuid) {
+            this.loadProjectEnquiries();
+            this.showToast('Synced to Google Calendar');
+            return;
+          }
+          this.projectEnquiries.update((list) =>
+            list.map((row) => (row.uuid === updated.uuid ? { ...row, ...updated } : row))
+          );
+          this.showToast(
+            updated.googleCalendarEventLink
+              ? 'Synced to Google Calendar'
+              : 'No follow-up scheduled to sync'
+          );
+        },
+        error: (err) => {
+          this.showToast(err?.error?.error?.message || 'Calendar sync failed');
+        }
+      });
+  }
+
+  private showToast(msg: string): void {
+    this.toastMessage.set(msg);
+    setTimeout(() => this.toastMessage.set(null), 2800);
   }
 }
