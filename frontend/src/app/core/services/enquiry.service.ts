@@ -113,11 +113,11 @@ export class EnquiryService {
   }
 
   syncCalendar(projectUuid: string, enquiryUuid: string): Observable<Enquiry> {
-    return this.http
-      .post<ApiSuccess<{ enquiry: Enquiry }>>(
-        `${this.apiBase}/projects/${projectUuid}/enquiries/${enquiryUuid}/sync-calendar`,
-        {}
-      )
-      .pipe(map((r) => r.data.enquiry));
-  }
+  return this.http
+    .post<ApiSuccess<Enquiry>>(
+      `${this.apiBase}/projects/${projectUuid}/enquiries/${enquiryUuid}/sync-calendar`,
+      {}
+    )
+    .pipe(map((res) => res.data));
+}
 }

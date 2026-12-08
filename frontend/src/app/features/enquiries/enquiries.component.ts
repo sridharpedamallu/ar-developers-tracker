@@ -9,6 +9,7 @@ import { EnquiryService } from '../../core/services/enquiry.service';
 import { ENQUIRY_STATUSES, Enquiry, EnquiryStatus } from '../../core/models/enquiry.models';
 import { EnquiryModalComponent } from './enquiry-modal.component';
 import { FollowUpHistoryModalComponent } from './follow-up-history-modal.component';
+import { finalize } from 'rxjs/internal/operators/finalize';
 
 @Component({
   selector: 'app-enquiries',
@@ -409,20 +410,54 @@ export class EnquiriesComponent implements OnInit {
     });
   }
 
-  onSyncCalendar(item: Enquiry): void {
-    const targetProjectUuid = item.projectUuid || this.projectUuid;
-    if (!targetProjectUuid || this.syncingCalendarUuid() === item.uuid) return;
+  // onSyncCalendar(item: Enquiry): void {
+  //   const targetProjectUuid = item.projectUuid || this.projectUuid;
+  //   if (!targetProjectUuid || this.syncingCalendarUuid() === item.uuid) return;
 
-    this.syncingCalendarUuid.set(item.uuid);
-    this.enquiryService.syncCalendar(targetProjectUuid, item.uuid).subscribe({
+  //   this.syncingCalendarUuid.set(item.uuid);
+  //   this.enquiryService.syncCalendar(targetProjectUuid, item.uuid).subscribe({
+  //     next: (updated) => {
+  //       this.enquiries.update((list) =>
+  //         list.map((row) => (row.uuid === updated.uuid ? { ...row, ...updated } : row))
+  //       );
+  //       if (this.historyEnquiry()?.uuid === updated.uuid) {
+  //         this.historyEnquiry.update((curr) => (curr ? { ...curr, ...updated } : curr));
+  //       }
+  //       this.syncingCalendarUuid.set(null);
+  //       this.showToast(
+  //         updated.googleCalendarEventLink
+  //           ? 'Synced to Google Calendar'
+  //           : 'No follow-up scheduled to sync'
+  //       );
+  //     },
+  //     error: (err) => {
+  //       this.syncingCalendarUuid.set(null);
+  //       this.showToast(err?.error?.error?.message || 'Calendar sync failed');
+  //     }
+  //   });
+  // }
+
+  onSyncCalendar(item: Enquiry): void {
+  const targetProjectUuid = item.projectUuid || this.projectUuid;
+  if (!targetProjectUuid || this.syncingCalendarUuid() === item.uuid) return;
+
+  this.syncingCalendarUuid.set(item.uuid);
+  this.enquiryService
+    .syncCalendar(targetProjectUuid, item.uuid)
+    .pipe(finalize(() => this.syncingCalendarUuid.set(null)))
+    .subscribe({
       next: (updated) => {
+        if (!updated?.uuid) {
+          this.reload();
+          this.showToast('Synced to Google Calendar');
+          return;
+        }
         this.enquiries.update((list) =>
           list.map((row) => (row.uuid === updated.uuid ? { ...row, ...updated } : row))
         );
         if (this.historyEnquiry()?.uuid === updated.uuid) {
           this.historyEnquiry.update((curr) => (curr ? { ...curr, ...updated } : curr));
         }
-        this.syncingCalendarUuid.set(null);
         this.showToast(
           updated.googleCalendarEventLink
             ? 'Synced to Google Calendar'
@@ -430,11 +465,10 @@ export class EnquiriesComponent implements OnInit {
         );
       },
       error: (err) => {
-        this.syncingCalendarUuid.set(null);
         this.showToast(err?.error?.error?.message || 'Calendar sync failed');
       }
     });
-  }
+}
 
   buildWhatsAppUrl(item: Enquiry): string {
     const digits = (item.phone || '').replace(/\D/g, '');
