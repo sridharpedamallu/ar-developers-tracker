@@ -6,6 +6,7 @@ import { ProjectService } from '../../core/services/project.service';
 import { ExpenseService } from '../../core/services/expense.service';
 import { AnalyticsService, DashboardPayload } from '../../core/services/analytics.service';
 import { InrPipe } from '../../shared/pipes/inr.pipe';
+import { Enquiry } from '../../core/models/enquiry.models';
 
 @Component({
   selector: 'app-dashboard',
@@ -437,5 +438,14 @@ export class DashboardComponent implements OnInit {
         setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
     });
+  }
+
+  buildWhatsAppUrl(item: Enquiry): string {
+    const digits = (item.phone || '').replace(/\D/g, '');
+    const normalizedPhone = digits.length === 10 ? `91${digits}` : digits;
+    const projectLabel = item.projectName ? ` regarding ${item.projectName}` : '';
+    const unitLabel = item.interestedUnit ? ` (${item.interestedUnit})` : '';
+    const message = `Hello ${item.customerName}, thank you for contacting AR Developers${projectLabel}${unitLabel}.`;
+    return `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`;
   }
 }
